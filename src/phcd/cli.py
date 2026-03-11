@@ -2,7 +2,7 @@ from pathlib import Path
 
 import typer
 from rich.console import Console
-from rich.progress import Progress, SpinnerColumn, TextColumn
+from rich.progress import BarColumn, DownloadColumn, MofNCompleteColumn, Progress, SpinnerColumn, TaskProgressColumn, TextColumn, TransferSpeedColumn
 from rich.table import Table
 
 from phcd.catalog import SEARCH_QUERY, get_title_episodes, search_titles
@@ -15,15 +15,69 @@ console = Console()
 
 @app.command()
 def download(
-    url: str = typer.Argument(..., help="Direct audio URL or episode page URL to download."),
-    output_dir: Path = typer.Option(None, "--output", "-o", help="Directory to save the file."),
+    url: str = typer.Argument(None, help="Direct audio URL to download. Omit to use --all."),
+    output_dir: Path = typer.Option(None, "--output", "-o", help="Directory to save files."),
+    all_episodes: bool = typer.Option(False, "--all", "-a", help="Download every episode found by the search."),
+    query: str = typer.Option(SEARCH_QUERY, "--query", "-q", help="Archive.org search query (used with --all)."),
 ) -> None:
-    """Download a PHC episode."""
+    """Download one or all Prairie Home Companion episodes."""
     config = load_config()
-    dest = output_dir or config.output_dir
-    typer.echo(f"Downloading: {url}")
-    saved = download_episode(url, dest)
-    typer.echo(f"Saved to: {saved}")
+
+    if not all_episodes and not url:
+        console.print("[red]Provide a URL or use --all to download everything.[/red]")
+        raise typer.Exit(code=1)
+
+    # Resolve destination — prompt if not given
+    if output_dir is None:
+        default = str(config.output_dir)
+        raw = typer.prompt(f"Download location", default=default)
+        output_dir = Path(raw)
+
+    if not all_episodes:
+        with Progress(
+            TextColumn("[bold blue]{task.fields[filename]}"),
+            BarColumn(),
+            DownloadColumn(),
+            TransferSpeedColumn(),
+            console=console,
+        ) as progress:
+            saved = download_episode(url, output_dir, progress=progress)  # type: ignore[arg-type]
+        console.print(f"[green]Saved:[/green] {saved}")
+        return
+
+    # --all: fetch catalog then download every episode
+    with Progress(SpinnerColumn(), TextColumn("{task.description}"), console=console) as progress:
+        task = progress.add_task("Fetching episode catalog...", total=None)
+        titles = search_titles(query)
+        progress.update(task, description=f"Found {len(titles)} titles. Resolving episodes...")
+        all_files = []
+        for i, t in enumerate(titles, 1):
+            identifier = t.get("identifier", "")
+            progress.update(task, description=f"[{i}/{len(titles)}] {identifier}")
+            result = get_title_episodes(identifier)
+            all_files.extend(result.episodes)
+
+    if not all_files:
+        console.print("[yellow]No episodes found.[/yellow]")
+        raise typer.Exit()
+
+    console.print(f"\nFound [bold]{len(all_files)}[/bold] episodes. Saving to [cyan]{output_dir}[/cyan]\n")
+
+    with Progress(
+        TextColumn("[bold blue]{task.fields[filename]}"),
+        BarColumn(),
+        DownloadColumn(),
+        TransferSpeedColumn(),
+        TextColumn("  "),
+        MofNCompleteColumn(),
+        TaskProgressColumn(),
+        console=console,
+    ) as progress:
+        overall = progress.add_task("Total", filename="Overall", total=len(all_files))
+        for ep in all_files:
+            saved = download_episode(ep.url, output_dir, progress=progress)
+            progress.advance(overall)
+            console.print(f"  [green]✓[/green] {saved.name}")
 
 
 @app.command(name="list")
