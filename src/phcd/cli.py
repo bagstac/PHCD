@@ -2,6 +2,7 @@ from pathlib import Path
 
 import typer
 from rich.console import Console
+from rich.progress import Progress, SpinnerColumn, TextColumn
 from rich.table import Table
 
 from phcd.catalog import SEARCH_QUERY, get_title_episodes, search_titles
@@ -32,19 +33,27 @@ def list_episodes(
     """List all Prairie Home Companion episodes from archive.org, grouped by title."""
     console.print(f"[bold]Searching:[/bold] {query}\n")
 
-    titles = search_titles(query)
-    if not titles:
-        console.print("[yellow]No titles found.[/yellow]")
-        raise typer.Exit()
+    with Progress(SpinnerColumn(), TextColumn("{task.description}"), console=console) as progress:
+        task = progress.add_task("Fetching titles...", total=None)
+        titles = search_titles(query)
+        progress.update(task, description=f"Found {len(titles)} titles. Fetching episodes...")
+
+        if not titles:
+            progress.stop()
+            console.print("[yellow]No titles found.[/yellow]")
+            raise typer.Exit()
+
+        results = []
+        for i, t in enumerate(titles, 1):
+            identifier = t.get("identifier", "")
+            progress.update(task, description=f"[{i}/{len(titles)}] {identifier}")
+            result = get_title_episodes(identifier)
+            if result.episodes:
+                results.append(result)
 
     total_episodes = 0
-    for t in titles:
-        identifier = t.get("identifier", "")
-        result = get_title_episodes(identifier)
-        if not result.episodes:
-            continue
-
-        console.print(f"[bold]{result.title}[/bold]  [dim]{result.date}[/dim]  [yellow]{identifier}[/yellow]")
+    for result in results:
+        console.print(f"[bold]{result.title}[/bold]  [dim]{result.date}[/dim]  [yellow]{result.identifier}[/yellow]")
         table = Table("Episode", "Format", "Size", "URL", show_header=True, show_lines=False, box=None, pad_edge=False)
         for ep in result.episodes:
             size_mb = f"{ep.size / 1_048_576:.1f} MB" if ep.size else "—"
@@ -53,4 +62,4 @@ def list_episodes(
         console.print()
         total_episodes += len(result.episodes)
 
-    console.print(f"[green]{len(titles)} titles  |  {total_episodes} episodes[/green]")
+    console.print(f"[green]{len(results)} titles  |  {total_episodes} episodes[/green]")
