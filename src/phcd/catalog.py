@@ -5,7 +5,7 @@ from dataclasses import dataclass
 import internetarchive
 
 
-SEARCH_QUERY = 'creator:"Minnesota Public Radio"'
+SEARCH_QUERY = 'creator:"Minnesota Public Radio" AND title:"A Prairie Home Companion"'
 AUDIO_FORMATS = {"MP3", "OGG Vorbis Audio", "FLAC", "VBR MP3"}
 
 
