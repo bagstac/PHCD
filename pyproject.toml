@@ -12,6 +12,7 @@ dependencies = [
     "beautifulsoup4",
     "typer",
     "rich",
+    "internetarchive",
 ]
 
 [project.scripts]
