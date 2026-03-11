@@ -20,7 +20,15 @@ class EpisodeFile:
     url: str
 
 
-def search_episodes(query: str = SEARCH_QUERY) -> list[dict[str, str]]:
+@dataclass
+class Title:
+    identifier: str
+    title: str
+    date: str
+    episodes: list[EpisodeFile]
+
+
+def search_titles(query: str = SEARCH_QUERY) -> list[dict[str, str]]:
     """Return a list of archive.org items matching the query."""
     results = internetarchive.search_items(
         query,
@@ -29,15 +37,15 @@ def search_episodes(query: str = SEARCH_QUERY) -> list[dict[str, str]]:
     return [dict(item) for item in results]
 
 
-def list_episode_files(identifier: str) -> list[EpisodeFile]:
-    """Return audio download files for a single archive.org item."""
+def get_title_episodes(identifier: str) -> Title:
+    """Return a Title with all audio episode files for a single archive.org item."""
     item = internetarchive.get_item(identifier)
     title = str(item.metadata.get("title", identifier))
     date = str(item.metadata.get("date", ""))
 
-    files = []
+    episodes = []
     for f in item.get_files(formats=list(AUDIO_FORMATS)):
-        files.append(
+        episodes.append(
             EpisodeFile(
                 identifier=identifier,
                 title=title,
@@ -48,4 +56,4 @@ def list_episode_files(identifier: str) -> list[EpisodeFile]:
                 url=f"https://archive.org/download/{identifier}/{f.name}",
             )
         )
-    return files
+    return Title(identifier=identifier, title=title, date=date, episodes=episodes)

@@ -4,7 +4,7 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
-from phcd.catalog import SEARCH_QUERY, list_episode_files, search_episodes
+from phcd.catalog import SEARCH_QUERY, get_title_episodes, search_titles
 from phcd.config import load_config
 from phcd.downloader import download_episode
 
@@ -28,34 +28,29 @@ def download(
 @app.command(name="list")
 def list_episodes(
     query: str = typer.Option(SEARCH_QUERY, "--query", "-q", help="Archive.org search query."),
-    files: bool = typer.Option(False, "--files", "-f", help="Show individual download files."),
 ) -> None:
-    """List available Prairie Home Companion episodes from archive.org."""
+    """List all Prairie Home Companion episodes from archive.org, grouped by title."""
     console.print(f"[bold]Searching:[/bold] {query}\n")
 
-    episodes = search_episodes(query)
-    if not episodes:
-        console.print("[yellow]No episodes found.[/yellow]")
+    titles = search_titles(query)
+    if not titles:
+        console.print("[yellow]No titles found.[/yellow]")
         raise typer.Exit()
 
-    if not files:
-        table = Table("Identifier", "Title", "Date", show_lines=False)
-        for ep in episodes:
-            table.add_row(
-                ep.get("identifier", ""),
-                ep.get("title", ""),
-                ep.get("date", ""),
-            )
+    total_episodes = 0
+    for t in titles:
+        identifier = t.get("identifier", "")
+        result = get_title_episodes(identifier)
+        if not result.episodes:
+            continue
+
+        console.print(f"[bold]{result.title}[/bold]  [dim]{result.date}[/dim]  [yellow]{identifier}[/yellow]")
+        table = Table("Episode", "Format", "Size", "URL", show_header=True, show_lines=False, box=None, pad_edge=False)
+        for ep in result.episodes:
+            size_mb = f"{ep.size / 1_048_576:.1f} MB" if ep.size else "—"
+            table.add_row(ep.filename, ep.format, size_mb, ep.url)
         console.print(table)
-        console.print(f"\n[green]{len(episodes)} episodes found.[/green]")
-    else:
-        for ep in episodes:
-            identifier = ep.get("identifier", "")
-            ep_files = list_episode_files(identifier)
-            if not ep_files:
-                continue
-            console.print(f"\n[bold]{ep.get('title', identifier)}[/bold] ({ep.get('date', '')})")
-            for f in ep_files:
-                size_mb = f.size / 1_048_576
-                console.print(f"  [cyan]{f.filename}[/cyan]  {f.format}  {size_mb:.1f} MB")
-                console.print(f"  [dim]{f.url}[/dim]")
+        console.print()
+        total_episodes += len(result.episodes)
+
+    console.print(f"[green]{len(titles)} titles  |  {total_episodes} episodes[/green]")
