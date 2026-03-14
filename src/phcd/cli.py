@@ -7,7 +7,7 @@ from rich.table import Table
 
 from phcd.catalog import SEARCH_QUERY, get_title_episodes, search_titles
 from phcd.config import load_config
-from phcd.downloader import download_episode
+from phcd.downloader import download_episode, polite_delay
 
 app = typer.Typer(help="Prairie Home Companion episode downloader.")
 console = Console()
@@ -41,8 +41,11 @@ def download(
             TransferSpeedColumn(),
             console=console,
         ) as progress:
-            saved = download_episode(url, output_dir, progress=progress)  # type: ignore[arg-type]
-        console.print(f"[green]Saved:[/green] {saved}")
+            saved, skipped = download_episode(url, output_dir, progress=progress)  # type: ignore[arg-type]
+        if skipped:
+            console.print(f"[yellow]Already exists, skipped:[/yellow] {saved}")
+        else:
+            console.print(f"[green]Saved:[/green] {saved}")
         return
 
     # --all: fetch catalog then download every episode
@@ -74,10 +77,15 @@ def download(
         console=console,
     ) as progress:
         overall = progress.add_task("Total", filename="Overall", total=len(all_files))
-        for ep in all_files:
-            saved = download_episode(ep.url, output_dir, progress=progress)
+        for i, ep in enumerate(all_files):
+            saved, skipped = download_episode(ep.url, output_dir, progress=progress)
             progress.advance(overall)
-            console.print(f"  [green]✓[/green] {saved.name}")
+            if skipped:
+                console.print(f"  [yellow]~[/yellow] {saved.name} [dim](already exists, skipped)[/dim]")
+            else:
+                console.print(f"  [green]✓[/green] {saved.name}")
+                if i < len(all_files) - 1:
+                    polite_delay()
 
 
 @app.command(name="list")

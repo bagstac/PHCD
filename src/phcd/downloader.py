@@ -1,7 +1,18 @@
+import random
+import time
 from pathlib import Path
 
 import httpx
 from rich.progress import BarColumn, DownloadColumn, Progress, TaskID, TextColumn, TransferSpeedColumn
+
+# Polite delay range between consecutive downloads (seconds)
+DELAY_MIN = 2.0
+DELAY_MAX = 6.0
+
+
+def polite_delay() -> None:
+    """Sleep a random amount between DELAY_MIN and DELAY_MAX seconds."""
+    time.sleep(random.uniform(DELAY_MIN, DELAY_MAX))
 
 
 def _make_progress() -> Progress:
@@ -13,11 +24,22 @@ def _make_progress() -> Progress:
     )
 
 
-def download_episode(url: str, dest: Path, progress: Progress | None = None, overall_task: TaskID | None = None) -> Path:
-    """Download an episode audio file to dest directory. Returns the saved file path."""
+def download_episode(
+    url: str,
+    dest: Path,
+    progress: Progress | None = None,
+    overall_task: TaskID | None = None,
+) -> tuple[Path, bool]:
+    """Download an episode audio file to dest directory.
+
+    Returns (path, skipped) where skipped=True if the file already existed.
+    """
     dest.mkdir(parents=True, exist_ok=True)
     filename = url.split("/")[-1].split("?")[0] or "episode.mp3"
     output_path = dest / filename
+
+    if output_path.exists():
+        return output_path, True
 
     with httpx.stream("GET", url, follow_redirects=True) as response:
         response.raise_for_status()
@@ -36,7 +58,7 @@ def download_episode(url: str, dest: Path, progress: Progress | None = None, ove
                         progress.update(overall_task, advance=len(chunk) / total)  # type: ignore[union-attr]
             p.remove_task(task)
 
-    return output_path
+    return output_path, False
 
 
 class _nullcontext:
