@@ -9,10 +9,19 @@ from rich.progress import BarColumn, DownloadColumn, Progress, TaskID, TextColum
 DELAY_MIN = 2.0
 DELAY_MAX = 6.0
 
+# Pause after this many downloads to avoid overloading the server
+BATCH_SIZE = 50
+BATCH_PAUSE = 600  # 10 minutes in seconds
+
 
 def polite_delay() -> None:
     """Sleep a random amount between DELAY_MIN and DELAY_MAX seconds."""
     time.sleep(random.uniform(DELAY_MIN, DELAY_MAX))
+
+
+def batch_pause() -> None:
+    """Sleep for BATCH_PAUSE seconds after every BATCH_SIZE downloads."""
+    time.sleep(BATCH_PAUSE)
 
 
 def _make_progress() -> Progress:

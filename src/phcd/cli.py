@@ -7,7 +7,7 @@ from rich.table import Table
 
 from phcd.catalog import SEARCH_QUERY, get_title_episodes, search_titles
 from phcd.config import load_config
-from phcd.downloader import download_episode, polite_delay
+from phcd.downloader import BATCH_PAUSE, BATCH_SIZE, batch_pause, download_episode, polite_delay
 
 app = typer.Typer(help="Prairie Home Companion episode downloader.")
 console = Console()
@@ -77,6 +77,7 @@ def download(
         console=console,
     ) as progress:
         overall = progress.add_task("Total", filename="Overall", total=len(all_files))
+        downloaded = 0
         for i, ep in enumerate(all_files):
             saved, skipped = download_episode(ep.url, output_dir, progress=progress)
             progress.advance(overall)
@@ -84,8 +85,17 @@ def download(
                 console.print(f"  [yellow]~[/yellow] {saved.name} [dim](already exists, skipped)[/dim]")
             else:
                 console.print(f"  [green]✓[/green] {saved.name}")
-                if i < len(all_files) - 1:
-                    polite_delay()
+                downloaded += 1
+                is_last = i == len(all_files) - 1
+                if not is_last:
+                    if downloaded % BATCH_SIZE == 0:
+                        console.print(
+                            f"\n  [bold yellow]Batch pause:[/bold yellow] {downloaded} downloads complete. "
+                            f"Waiting {BATCH_PAUSE // 60} minutes before continuing...\n"
+                        )
+                        batch_pause()
+                    else:
+                        polite_delay()
 
 
 @app.command(name="list")
