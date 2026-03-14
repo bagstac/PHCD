@@ -1,3 +1,4 @@
+import time
 from pathlib import Path
 
 import typer
@@ -7,7 +8,7 @@ from rich.table import Table
 
 from phcd.catalog import SEARCH_QUERY, get_title_episodes, search_titles
 from phcd.config import load_config
-from phcd.downloader import BATCH_PAUSE, BATCH_SIZE, batch_pause, download_episode, polite_delay
+from phcd.downloader import BATCH_PAUSE, BATCH_SIZE, RATE_LIMIT_PAUSE, RateLimitedError, batch_pause, download_episode, polite_delay
 
 app = typer.Typer(help="Prairie Home Companion episode downloader.")
 console = Console()
@@ -79,7 +80,16 @@ def download(
         overall = progress.add_task("Total", filename="Overall", total=len(all_files))
         downloaded = 0
         for i, ep in enumerate(all_files):
-            saved, skipped = download_episode(ep.url, output_dir, progress=progress)
+            while True:
+                try:
+                    saved, skipped = download_episode(ep.url, output_dir, progress=progress)
+                    break
+                except RateLimitedError:
+                    console.print(
+                        f"\n  [bold red]401 Unauthorized:[/bold red] rate limited. "
+                        f"Pausing {RATE_LIMIT_PAUSE // 60} minutes before retrying...\n"
+                    )
+                    time.sleep(RATE_LIMIT_PAUSE)
             progress.advance(overall)
             if skipped:
                 console.print(f"  [yellow]~[/yellow] {saved.name} [dim](already exists, skipped)[/dim]")

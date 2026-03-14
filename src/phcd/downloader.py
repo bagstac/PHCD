@@ -13,6 +13,9 @@ DELAY_MAX = 6.0
 BATCH_SIZE = 50
 BATCH_PAUSE = 600  # 10 minutes in seconds
 
+# Pause on 401 Unauthorized before retrying
+RATE_LIMIT_PAUSE = 900  # 15 minutes in seconds
+
 
 def polite_delay() -> None:
     """Sleep a random amount between DELAY_MIN and DELAY_MAX seconds."""
@@ -50,24 +53,35 @@ def download_episode(
     if output_path.exists():
         return output_path, True
 
-    with httpx.stream("GET", url, follow_redirects=True) as response:
-        response.raise_for_status()
-        total = int(response.headers.get("content-length", 0))
+    while True:
+        try:
+            with httpx.stream("GET", url, follow_redirects=True) as response:
+                if response.status_code == 401:
+                    raise RateLimitedError()
+                response.raise_for_status()
+                total = int(response.headers.get("content-length", 0))
 
-        owned = progress is None
-        p = progress or _make_progress()
+                owned = progress is None
+                p = progress or _make_progress()
 
-        with (p if owned else _nullcontext(p)):
-            task = p.add_task("download", filename=filename, total=total or None)
-            with output_path.open("wb") as f:
-                for chunk in response.iter_bytes(chunk_size=8192):
-                    f.write(chunk)
-                    p.update(task, advance=len(chunk))
-                    if overall_task is not None and total:
-                        progress.update(overall_task, advance=len(chunk) / total)  # type: ignore[union-attr]
-            p.remove_task(task)
+                with (p if owned else _nullcontext(p)):
+                    task = p.add_task("download", filename=filename, total=total or None)
+                    with output_path.open("wb") as f:
+                        for chunk in response.iter_bytes(chunk_size=8192):
+                            f.write(chunk)
+                            p.update(task, advance=len(chunk))
+                            if overall_task is not None and total:
+                                progress.update(overall_task, advance=len(chunk) / total)  # type: ignore[union-attr]
+                    p.remove_task(task)
 
-    return output_path, False
+            return output_path, False
+
+        except RateLimitedError:
+            raise  # let the caller handle the pause and retry
+
+
+class RateLimitedError(Exception):
+    """Raised when the server returns HTTP 401."""
 
 
 class _nullcontext:
